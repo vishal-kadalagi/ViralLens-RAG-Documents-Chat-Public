@@ -16,6 +16,9 @@ import {
   CheckCircle2,
   AlertTriangle,
   History,
+  Copy,
+  Check,
+  Download,
 } from 'lucide-react';
 import { api, User, DocumentItem, ChatMessage, ChatSession, Citation } from '@/lib/api';
 
@@ -102,6 +105,9 @@ export default function HomePage() {
   const [asking, setAsking] = useState(false);
 
   const [inspectedCitation, setInspectedCitation] = useState<Citation | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
+  const [versionDoc, setVersionDoc] = useState<DocumentItem | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -163,9 +169,7 @@ export default function HomePage() {
     setInspectedCitation(null);
   }
 
-  async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  async function uploadFile(file: File) {
     setUploading(true);
     setUploadStatus('');
     try {
@@ -178,6 +182,49 @@ export default function HomePage() {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
+  }
+
+  async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await uploadFile(file);
+  }
+
+  async function handleDrop(e: React.DragEvent) {
+    e.preventDefault();
+    setIsDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) await uploadFile(file);
+  }
+
+  function copyMessage(id: string, text: string) {
+    navigator.clipboard.writeText(text);
+    setCopiedMsgId(id);
+    setTimeout(() => setCopiedMsgId(null), 2000);
+  }
+
+  function exportChatMarkdown() {
+    if (messages.length === 0) return;
+    const md = messages
+      .map((m) => {
+        const header = m.role === 'user' ? '## Question' : `## Answer (${m.confidence || 'Grounded'})`;
+        const cits =
+          m.citations && m.citations.length > 0
+            ? '\n\n**Sources:**\n' +
+              m.citations
+                .map((c) => `- [${c.index}] ${c.filename} (v${c.version}, p.${c.pageNumber})`)
+                .join('\n')
+            : '';
+        return `${header}\n\n${m.content}${cits}`;
+      })
+      .join('\n\n---\n\n');
+    const blob = new Blob([md], { type: 'text/markdown' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `docuvault-chat-${new Date().toISOString().slice(0, 10)}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   async function handleDeleteDoc(id: string, filename: string) {
@@ -353,7 +400,23 @@ export default function HomePage() {
   const allSuggestedQuestions = documents.flatMap((d) => d.suggestedQuestions || []).slice(0, 4);
 
   return (
-    <div className="h-screen flex bg-zinc-950 text-zinc-100 overflow-hidden">
+    <div
+      className="h-screen flex bg-zinc-950 text-zinc-100 overflow-hidden relative"
+      onDragOver={(e) => {
+        e.preventDefault();
+        setIsDragging(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setIsDragging(false);
+      }}
+      onDrop={handleDrop}
+    >
+      {isDragging && (
+        <div className="absolute inset-0 z-50 bg-indigo-950/80 backdrop-blur-sm border-2 border-dashed border-indigo-400 flex flex-col items-center justify-center pointer-events-none">
+          <Upload className="w-10 h-10 text-indigo-300 mb-2" />
+          <p className="text-sm font-medium text-indigo-100">Drop document to upload & index</p>
+        </div>
+      )}
       {/* Left Sidebar: Document Vault + Chat History */}
       <aside className="w-80 border-r border-zinc-800 bg-zinc-900/50 flex flex-col">
         <div className="p-4 border-b border-zinc-800 flex items-center justify-between">
@@ -442,9 +505,17 @@ export default function HomePage() {
                               </span>
                             </div>
                             <div className="flex items-center gap-1.5 mt-1">
-                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 text-[10px] font-medium">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  setVersionDoc(doc);
+                                }}
+                                title="View version history"
+                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 text-[10px] font-medium transition"
+                              >
                                 <History className="w-2.5 h-2.5" /> v{doc.activeVersion}
-                              </span>
+                              </button>
                               {doc.tags?.slice(0, 2).map((tag) => (
                                 <span
                                   key={tag}
@@ -524,7 +595,18 @@ export default function HomePage() {
                 : 'Searching all active documents'}
             </span>
           </div>
-          <span className="text-xs text-zinc-500">Zero-hallucination mode</span>
+          <div className="flex items-center gap-3">
+            {messages.length > 0 && (
+              <button
+                onClick={exportChatMarkdown}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs text-zinc-300 transition"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Export MD
+              </button>
+            )}
+            <span className="text-xs text-zinc-500">Zero-hallucination mode</span>
+          </div>
         </header>
 
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
@@ -574,20 +656,33 @@ export default function HomePage() {
                   }`}
                 >
                   {msg.role === 'assistant' && msg.confidence && (
-                    <div className="flex items-center gap-2 mb-2">
-                      {msg.confidence === 'High' ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 text-[11px] font-medium">
-                          <CheckCircle2 className="w-3 h-3" /> High Confidence
-                        </span>
-                      ) : msg.confidence === 'Medium' ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-400 text-[11px] font-medium">
-                          <CheckCircle2 className="w-3 h-3" /> Medium Confidence
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400 text-[11px] font-medium">
-                          <AlertTriangle className="w-3 h-3" /> Not Found in Docs
-                        </span>
-                      )}
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <div>
+                        {msg.confidence === 'High' ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 text-[11px] font-medium">
+                            <CheckCircle2 className="w-3 h-3" /> High Confidence
+                          </span>
+                        ) : msg.confidence === 'Medium' ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-400 text-[11px] font-medium">
+                            <CheckCircle2 className="w-3 h-3" /> Medium Confidence
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400 text-[11px] font-medium">
+                            <AlertTriangle className="w-3 h-3" /> Not Found in Docs
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        onClick={() => copyMessage(msg.id, msg.content)}
+                        title="Copy answer"
+                        className="p-1 text-zinc-500 hover:text-zinc-200 rounded transition"
+                      >
+                        {copiedMsgId === msg.id ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                      </button>
                     </div>
                   )}
 
@@ -695,6 +790,56 @@ export default function HomePage() {
             </div>
           </div>
         </aside>
+      )}
+      {/* Version History Modal */}
+      {versionDoc && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-zinc-900 border border-zinc-800 rounded-2xl p-6 shadow-2xl">
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-2">
+                <History className="w-4 h-4 text-indigo-400" />
+                <h3 className="text-sm font-semibold text-zinc-100 truncate max-w-[260px]">
+                  {versionDoc.filename}
+                </h3>
+              </div>
+              <button
+                onClick={() => setVersionDoc(null)}
+                className="p-1 text-zinc-400 hover:text-zinc-200 rounded"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-2 max-h-64 overflow-y-auto">
+              {versionDoc.versions?.map((v) => (
+                <div
+                  key={v.id}
+                  className="p-3 rounded-lg bg-zinc-950 border border-zinc-800 flex items-center justify-between text-xs"
+                >
+                  <div>
+                    <div className="font-medium text-zinc-200">
+                      Version {v.version}{' '}
+                      {v.is_active ? (
+                        <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 text-[10px]">
+                          Active
+                        </span>
+                      ) : (
+                        <span className="ml-1.5 px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-500 text-[10px]">
+                          Superseded
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-zinc-500 mt-0.5">
+                      {v.page_count} page(s) • {v.chunk_count} chunks
+                    </div>
+                  </div>
+                  <div className="text-[11px] text-zinc-500">
+                    {new Date(v.created_at).toLocaleDateString()}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
