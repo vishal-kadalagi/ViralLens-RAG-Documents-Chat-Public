@@ -19,6 +19,68 @@ import {
 } from 'lucide-react';
 import { api, User, DocumentItem, ChatMessage, ChatSession, Citation } from '@/lib/api';
 
+function renderInline(text: string) {
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  return parts.map((part, i) => {
+    if (part.startsWith('**') && part.endsWith('**')) {
+      return (
+        <strong key={i} className="font-semibold text-zinc-100">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (part.startsWith('`') && part.endsWith('`')) {
+      return (
+        <code key={i} className="px-1 py-0.5 rounded bg-zinc-800 text-indigo-300 text-xs font-mono">
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    return <React.Fragment key={i}>{part}</React.Fragment>;
+  });
+}
+
+function FormattedMessage({ content }: { content: string }) {
+  const lines = content.split('\n');
+  const elements: React.ReactNode[] = [];
+  let listItems: string[] = [];
+
+  const flushList = (keyPrefix: string) => {
+    if (listItems.length === 0) return;
+    elements.push(
+      <ul key={keyPrefix} className="list-disc pl-5 space-y-1.5 my-2">
+        {listItems.map((item, idx) => (
+          <li key={idx} className="text-zinc-200">
+            {renderInline(item)}
+          </li>
+        ))}
+      </ul>
+    );
+    listItems = [];
+  };
+
+  lines.forEach((line, idx) => {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('* ') || trimmed.startsWith('- ')) {
+      listItems.push(trimmed.slice(2));
+    } else {
+      flushList(`list-${idx}`);
+      if (trimmed === '') {
+        elements.push(<div key={`sp-${idx}`} className="h-2" />);
+      } else {
+        elements.push(
+          <p key={`p-${idx}`} className="leading-relaxed">
+            {renderInline(trimmed)}
+          </p>
+        );
+      }
+    }
+  });
+  flushList('list-end');
+
+  return <div className="space-y-1">{elements}</div>;
+}
+
 export default function HomePage() {
   const [user, setUser] = useState<User | null>(null);
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
@@ -529,7 +591,11 @@ export default function HomePage() {
                     </div>
                   )}
 
-                  <div className="whitespace-pre-wrap">{msg.content}</div>
+                  {msg.role === 'assistant' ? (
+                    <FormattedMessage content={msg.content} />
+                  ) : (
+                    <div className="whitespace-pre-wrap">{msg.content}</div>
+                  )}
 
                   {msg.citations && msg.citations.length > 0 && (
                     <div className="mt-3 pt-3 border-t border-zinc-800 flex flex-wrap gap-1.5">
