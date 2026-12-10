@@ -1,0 +1,635 @@
+'use client';
+
+import React, { useEffect, useState, useRef } from 'react';
+import {
+  FileText,
+  Upload,
+  Trash2,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  LogOut,
+  Plus,
+  MessageSquare,
+  BookOpen,
+  X,
+  CheckCircle2,
+  AlertTriangle,
+  History,
+} from 'lucide-react';
+import { api, User, DocumentItem, ChatMessage, ChatSession, Citation } from '@/lib/api';
+
+export default function HomePage() {
+  const [user, setUser] = useState<User | null>(null);
+  const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [loadingAuth, setLoadingAuth] = useState(true);
+
+  const [documents, setDocuments] = useState<DocumentItem[]>([]);
+  const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState('');
+
+  const [sessions, setSessions] = useState<ChatSession[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState<string | undefined>(undefined);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [question, setQuestion] = useState('');
+  const [asking, setAsking] = useState(false);
+
+  const [inspectedCitation, setInspectedCitation] = useState<Citation | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const token = localStorage.getItem('docuvault_token');
+    if (!token) {
+      setLoadingAuth(false);
+      return;
+    }
+    api
+      .me()
+      .then((res) => {
+        setUser(res.user);
+        return Promise.all([loadDocuments(), loadSessions()]);
+      })
+      .catch(() => {
+        localStorage.removeItem('docuvault_token');
+      })
+      .finally(() => setLoadingAuth(false));
+  }, []);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, asking]);
+
+  async function loadDocuments() {
+    const res = await api.listDocuments();
+    setDocuments(res.documents);
+  }
+
+  async function loadSessions() {
+    const res = await api.listSessions();
+    setSessions(res.sessions);
+  }
+
+  async function handleAuth(e: React.FormEvent) {
+    e.preventDefault();
+    setAuthError('');
+    try {
+      const res =
+        authMode === 'signup'
+          ? await api.signup(name, email, password)
+          : await api.login(email, password);
+      localStorage.setItem('docuvault_token', res.token);
+      setUser(res.user);
+      await Promise.all([loadDocuments(), loadSessions()]);
+    } catch (err) {
+      setAuthError((err as Error).message);
+    }
+  }
+
+  function handleLogout() {
+    localStorage.removeItem('docuvault_token');
+    setUser(null);
+    setDocuments([]);
+    setSessions([]);
+    setMessages([]);
+    setActiveSessionId(undefined);
+    setInspectedCitation(null);
+  }
+
+  async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    setUploadStatus('');
+    try {
+      const res = await api.uploadDocument(file);
+      setUploadStatus(res.message);
+      await loadDocuments();
+    } catch (err) {
+      setUploadStatus(`Error: ${(err as Error).message}`);
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  }
+
+  async function handleDeleteDoc(id: string, filename: string) {
+    if (!confirm(`Permanently delete "${filename}" and all its versions & embeddings?`)) return;
+    await api.deleteDocument(id);
+    setSelectedDocIds((prev) => prev.filter((d) => d !== id));
+    await loadDocuments();
+  }
+
+  function toggleDocScope(id: string) {
+    setSelectedDocIds((prev) =>
+      prev.includes(id) ? prev.filter((d) => d !== id) : [...prev, id]
+    );
+  }
+
+  async function selectSession(id: string) {
+    const res = await api.getSession(id);
+    setActiveSessionId(id);
+    setMessages(res.messages);
+    setInspectedCitation(null);
+  }
+
+  function startNewChat() {
+    setActiveSessionId(undefined);
+    setMessages([]);
+    setInspectedCitation(null);
+  }
+
+  async function handleAsk(textOverride?: string) {
+    const q = (textOverride ?? question).trim();
+    if (!q || asking) return;
+    if (!textOverride) setQuestion('');
+
+    const tempUserMsg: ChatMessage = {
+      id: `temp-${Date.now()}`,
+      role: 'user',
+      content: q,
+      citations: [],
+      created_at: new Date().toISOString(),
+    };
+    setMessages((prev) => [...prev, tempUserMsg]);
+    setAsking(true);
+
+    try {
+      const res = await api.ask(
+        q,
+        activeSessionId,
+        selectedDocIds.length > 0 ? selectedDocIds : undefined
+      );
+      setActiveSessionId(res.sessionId);
+      setMessages((prev) => [...prev, res.message]);
+      await loadSessions();
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `err-${Date.now()}`,
+          role: 'assistant',
+          content: `Error: ${(err as Error).message}`,
+          citations: [],
+          confidence: 'Low',
+          created_at: new Date().toISOString(),
+        },
+      ]);
+    } finally {
+      setAsking(false);
+    }
+  }
+
+  if (loadingAuth) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-zinc-950 text-zinc-400">
+        Loading DocuVault AI...
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-zinc-950 px-4">
+        <div className="w-full max-w-md bg-zinc-900 border border-zinc-800 rounded-2xl p-8 shadow-2xl">
+          <div className="flex items-center gap-2.5 mb-2">
+            <div className="p-2 rounded-lg bg-indigo-500/10 border border-indigo-500/30 text-indigo-400">
+              <ShieldCheck className="w-6 h-6" />
+            </div>
+            <h1 className="text-xl font-semibold text-zinc-100">DocuVault AI</h1>
+          </div>
+          <p className="text-sm text-zinc-400 mb-6">
+            Private, version-aware RAG for your contracts, manuals, and PDFs.
+          </p>
+
+          <div className="flex gap-2 mb-6 bg-zinc-950 p-1 rounded-lg border border-zinc-800">
+            <button
+              type="button"
+              onClick={() => setAuthMode('login')}
+              className={`flex-1 py-1.5 text-sm rounded-md font-medium transition ${
+                authMode === 'login'
+                  ? 'bg-zinc-800 text-zinc-100'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              onClick={() => setAuthMode('signup')}
+              className={`flex-1 py-1.5 text-sm rounded-md font-medium transition ${
+                authMode === 'signup'
+                  ? 'bg-zinc-800 text-zinc-100'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              Sign Up
+            </button>
+          </div>
+
+          <form onSubmit={handleAuth} className="space-y-4">
+            {authMode === 'signup' && (
+              <div>
+                <label className="block text-xs font-medium text-zinc-400 mb-1">Full Name</label>
+                <input
+                  type="text"
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Alex Rivera"
+                  className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-lg text-sm text-zinc-100 focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+            )}
+            <div>
+              <label className="block text-xs font-medium text-zinc-400 mb-1">Email</label>
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="alex@company.com"
+                className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-lg text-sm text-zinc-100 focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-400 mb-1">Password</label>
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-lg text-sm text-zinc-100 focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+
+            {authError && (
+              <div className="text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg p-2.5">
+                {authError}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium rounded-lg transition"
+            >
+              {authMode === 'signup' ? 'Create Private Vault' : 'Sign In'}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  const allSuggestedQuestions = documents.flatMap((d) => d.suggestedQuestions || []).slice(0, 4);
+
+  return (
+    <div className="h-screen flex bg-zinc-950 text-zinc-100 overflow-hidden">
+      {/* Left Sidebar: Document Vault + Chat History */}
+      <aside className="w-80 border-r border-zinc-800 bg-zinc-900/50 flex flex-col">
+        <div className="p-4 border-b border-zinc-800 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="w-5 h-5 text-indigo-400" />
+            <span className="font-semibold text-sm">DocuVault AI</span>
+          </div>
+          <button
+            onClick={handleLogout}
+            title="Sign out"
+            className="p-1.5 text-zinc-400 hover:text-zinc-200 rounded-md hover:bg-zinc-800"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Upload Section */}
+        <div className="p-3 border-b border-zinc-800">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".pdf,.docx,.txt,.md,.csv"
+            onChange={handleFileUpload}
+            className="hidden"
+          />
+          <button
+            onClick={() => fileInputRef.current?.click()}
+            disabled={uploading}
+            className="w-full flex items-center justify-center gap-2 py-2 px-3 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-medium rounded-lg transition"
+          >
+            <Upload className="w-4 h-4" />
+            {uploading ? 'Indexing & Summarizing...' : 'Upload Document (PDF, DOCX, CSV, TXT)'}
+          </button>
+          {uploadStatus && (
+            <p className="mt-2 text-[11px] text-zinc-400 leading-snug">{uploadStatus}</p>
+          )}
+        </div>
+
+        {/* Documents List */}
+        <div className="flex-1 overflow-y-auto p-3 space-y-4">
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                Your Documents ({documents.length})
+              </span>
+              {selectedDocIds.length > 0 && (
+                <button
+                  onClick={() => setSelectedDocIds([])}
+                  className="text-[11px] text-indigo-400 hover:underline"
+                >
+                  Clear scope
+                </button>
+              )}
+            </div>
+
+            {documents.length === 0 ? (
+              <p className="text-xs text-zinc-500 italic">
+                No documents yet. Upload a file to start.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {documents.map((doc) => {
+                  const isSelected = selectedDocIds.includes(doc.id);
+                  return (
+                    <div
+                      key={doc.id}
+                      className={`p-2.5 rounded-lg border text-xs transition ${
+                        isSelected
+                          ? 'bg-indigo-500/10 border-indigo-500/40'
+                          : 'bg-zinc-900 border-zinc-800 hover:border-zinc-700'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <label className="flex items-start gap-2 cursor-pointer flex-1 min-w-0">
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => toggleDocScope(doc.id)}
+                            className="mt-0.5 rounded border-zinc-700 bg-zinc-950 text-indigo-500"
+                          />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <FileText className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                              <span className="font-medium text-zinc-200 truncate">
+                                {doc.filename}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5 mt-1">
+                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 text-[10px] font-medium">
+                                <History className="w-2.5 h-2.5" /> v{doc.activeVersion}
+                              </span>
+                              {doc.tags?.slice(0, 2).map((tag) => (
+                                <span
+                                  key={tag}
+                                  className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[10px]"
+                                >
+                                  {tag}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        </label>
+                        <button
+                          onClick={() => handleDeleteDoc(doc.id, doc.filename)}
+                          title="Permanently delete"
+                          className="p-1 text-zinc-500 hover:text-red-400 rounded"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      {doc.summary && (
+                        <p className="mt-2 text-[11px] text-zinc-400 line-clamp-2 leading-relaxed">
+                          {doc.summary}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Chat History */}
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                Chat History
+              </span>
+              <button
+                onClick={startNewChat}
+                className="flex items-center gap-1 text-[11px] text-indigo-400 hover:underline"
+              >
+                <Plus className="w-3 h-3" /> New Chat
+              </button>
+            </div>
+            <div className="space-y-1">
+              {sessions.map((s) => (
+                <button
+                  key={s.id}
+                  onClick={() => selectSession(s.id)}
+                  className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-left truncate transition ${
+                    activeSessionId === s.id
+                      ? 'bg-zinc-800 text-zinc-100'
+                      : 'text-zinc-400 hover:bg-zinc-800/50 hover:text-zinc-200'
+                  }`}
+                >
+                  <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{s.title}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="p-3 border-t border-zinc-800 text-[11px] text-zinc-500 flex items-center justify-between">
+          <span className="truncate">{user.email}</span>
+          <span className="text-emerald-500">Isolated</span>
+        </div>
+      </aside>
+
+      {/* Center: Chat Area */}
+      <main className="flex-1 flex flex-col min-w-0">
+        <header className="h-14 border-b border-zinc-800 px-6 flex items-center justify-between bg-zinc-950/80">
+          <div className="flex items-center gap-2 text-sm">
+            <span className="font-medium text-zinc-200">
+              {selectedDocIds.length > 0
+                ? `Scoped to ${selectedDocIds.length} selected document(s)`
+                : 'Searching all active documents'}
+            </span>
+          </div>
+          <span className="text-xs text-zinc-500">Zero-hallucination mode</span>
+        </header>
+
+        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+          {messages.length === 0 ? (
+            <div className="h-full flex flex-col items-center justify-center max-w-xl mx-auto text-center">
+              <div className="p-3 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 mb-4">
+                <Sparkles className="w-7 h-7" />
+              </div>
+              <h2 className="text-lg font-semibold text-zinc-100 mb-2">
+                Ask anything about your documents
+              </h2>
+              <p className="text-sm text-zinc-400 mb-6">
+                Answers are strictly grounded in your active document versions with clickable
+                page-level citations.
+              </p>
+
+              {allSuggestedQuestions.length > 0 && (
+                <div className="w-full space-y-2">
+                  <p className="text-xs font-medium text-zinc-500 uppercase tracking-wider">
+                    Suggested questions from your vault
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {allSuggestedQuestions.map((sq, idx) => (
+                      <button
+                        key={idx}
+                        onClick={() => handleAsk(sq)}
+                        className="p-3 text-left text-xs bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-xl text-zinc-300 transition"
+                      >
+                        {sq}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            messages.map((msg) => (
+              <div
+                key={msg.id}
+                className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
+              >
+                <div
+                  className={`max-w-3xl rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                    msg.role === 'user'
+                      ? 'bg-indigo-600 text-white'
+                      : 'bg-zinc-900 border border-zinc-800 text-zinc-200'
+                  }`}
+                >
+                  {msg.role === 'assistant' && msg.confidence && (
+                    <div className="flex items-center gap-2 mb-2">
+                      {msg.confidence === 'High' ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 text-[11px] font-medium">
+                          <CheckCircle2 className="w-3 h-3" /> High Confidence
+                        </span>
+                      ) : msg.confidence === 'Medium' ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-400 text-[11px] font-medium">
+                          <CheckCircle2 className="w-3 h-3" /> Medium Confidence
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400 text-[11px] font-medium">
+                          <AlertTriangle className="w-3 h-3" /> Not Found in Docs
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="whitespace-pre-wrap">{msg.content}</div>
+
+                  {msg.citations && msg.citations.length > 0 && (
+                    <div className="mt-3 pt-3 border-t border-zinc-800 flex flex-wrap gap-1.5">
+                      {msg.citations.map((cit) => (
+                        <button
+                          key={cit.chunkId}
+                          onClick={() => setInspectedCitation(cit)}
+                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition ${
+                            inspectedCitation?.chunkId === cit.chunkId
+                              ? 'bg-indigo-500/20 border-indigo-500 text-indigo-300'
+                              : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
+                          }`}
+                        >
+                          <BookOpen className="w-3 h-3" />
+                          [{cit.index}] {cit.filename} (v{cit.version}, p.{cit.pageNumber})
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))
+          )}
+          {asking && (
+            <div className="flex justify-start">
+              <div className="bg-zinc-900 border border-zinc-800 rounded-2xl px-4 py-3 text-sm text-zinc-400">
+                Searching your documents...
+              </div>
+            </div>
+          )}
+          <div ref={messagesEndRef} />
+        </div>
+
+        {/* Input Bar */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleAsk();
+          }}
+          className="p-4 border-t border-zinc-800 bg-zinc-950"
+        >
+          <div className="max-w-4xl mx-auto flex gap-2">
+            <input
+              type="text"
+              value={question}
+              onChange={(e) => setQuestion(e.target.value)}
+              placeholder="Ask a question about your uploaded documents..."
+              className="flex-1 px-4 py-2.5 bg-zinc-900 border border-zinc-800 rounded-xl text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-indigo-500"
+            />
+            <button
+              type="submit"
+              disabled={asking || !question.trim()}
+              className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white rounded-xl flex items-center gap-2 text-sm font-medium transition"
+            >
+              <Send className="w-4 h-4" />
+              Ask
+            </button>
+          </div>
+        </form>
+      </main>
+
+      {/* Right Drawer: Source Inspector */}
+      {inspectedCitation && (
+        <aside className="w-96 border-l border-zinc-800 bg-zinc-900/70 flex flex-col">
+          <div className="p-4 border-b border-zinc-800 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <BookOpen className="w-4 h-4 text-indigo-400" />
+              <span className="font-semibold text-sm">Source [{inspectedCitation.index}]</span>
+            </div>
+            <button
+              onClick={() => setInspectedCitation(null)}
+              className="p-1 text-zinc-400 hover:text-zinc-200 rounded"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="p-4 space-y-3 overflow-y-auto text-xs">
+            <div className="p-3 rounded-lg bg-zinc-950 border border-zinc-800 space-y-1">
+              <div className="text-zinc-400">
+                File: <span className="text-zinc-200 font-medium">{inspectedCitation.filename}</span>
+              </div>
+              <div className="text-zinc-400">
+                Version: <span className="text-emerald-400 font-medium">v{inspectedCitation.version}</span> • Page{' '}
+                <span className="text-zinc-200 font-medium">{inspectedCitation.pageNumber}</span>
+              </div>
+              <div className="text-zinc-400">
+                Relevance Score: <span className="text-indigo-400 font-medium">{inspectedCitation.score}</span>
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-2">
+                Extracted Passage
+              </div>
+              <div className="p-3 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-300 whitespace-pre-wrap leading-relaxed font-mono text-[11px]">
+                {inspectedCitation.excerpt}
+              </div>
+            </div>
+          </div>
+        </aside>
+      )}
+    </div>
+  );
+}
