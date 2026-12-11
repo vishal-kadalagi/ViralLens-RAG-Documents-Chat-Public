@@ -232,6 +232,65 @@ export default function HomePage() {
     URL.revokeObjectURL(url);
   }
 
+  function exportChatPdf() {
+    if (messages.length === 0) return;
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) return;
+
+    const selectedNames = documents
+      .filter((d) => selectedDocIds.includes(d.id))
+      .map((d) => d.filename)
+      .join(', ');
+
+    const bodyHtml = messages
+      .map((m) => {
+        const isUser = m.role === 'user';
+        const roleLabel = isUser ? 'Question' : `Answer (${m.confidence || 'Grounded'})`;
+        const citsHtml =
+          m.citations && m.citations.length > 0
+            ? `<div class="sources"><strong>Sources:</strong> ${m.citations
+                .map((c) => `[${c.index}] ${c.filename} (v${c.version}, p.${c.pageNumber})`)
+                .join(' • ')}</div>`
+            : '';
+        const escaped = m.content
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/\n/g, '<br/>');
+        return `<div class="msg ${isUser ? 'user' : 'assistant'}">
+          <div class="role">${roleLabel}</div>
+          <div class="content">${escaped}</div>
+          ${citsHtml}
+        </div>`;
+      })
+      .join('');
+
+    printWindow.document.write(`<!DOCTYPE html>
+<html>
+<head>
+  <title>DocuVault AI — Chat Export</title>
+  <style>
+    body { font-family: Georgia, 'Times New Roman', serif; color: #18181b; max-width: 780px; margin: 40px auto; padding: 0 24px; line-height: 1.65; }
+    h1 { font-size: 20px; margin-bottom: 4px; border-bottom: 2px solid #18181b; padding-bottom: 8px; }
+    .meta { font-size: 12px; color: #52525b; margin-bottom: 28px; }
+    .msg { margin-bottom: 22px; padding: 14px 18px; border: 1px solid #e4e4e7; border-radius: 8px; }
+    .msg.user { background: #f4f4f5; }
+    .role { font-size: 11px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.05em; color: #52525b; margin-bottom: 6px; }
+    .content { font-size: 13.5px; text-align: justify; }
+    .sources { margin-top: 10px; padding-top: 8px; border-top: 1px solid #e4e4e7; font-size: 11.5px; color: #3f3f46; text-align: justify; }
+    @media print { body { margin: 20px; } }
+  </style>
+</head>
+<body>
+  <h1>DocuVault AI — Document Q&A Report</h1>
+  <div class="meta">Exported on ${new Date().toLocaleString()}${selectedNames ? ` • Scoped to: ${selectedNames}` : ''}</div>
+  ${bodyHtml}
+  <script>window.onload = () => { window.print(); };</script>
+</body>
+</html>`);
+    printWindow.document.close();
+  }
+
   async function handleDeleteDoc(id: string, filename: string) {
     if (!confirm(`Permanently delete "${filename}" and all its versions & embeddings?`)) return;
     await api.deleteDocument(id);
@@ -260,7 +319,7 @@ export default function HomePage() {
 
   async function handleAsk(textOverride?: string) {
     const q = (textOverride ?? question).trim();
-    if (!q || asking) return;
+    if (!q || asking || selectedDocIds.length === 0) return;
     if (!textOverride) setQuestion('');
 
     const tempUserMsg: ChatMessage = {
@@ -409,10 +468,9 @@ export default function HomePage() {
       d.filename.toLowerCase().includes(docSearch.toLowerCase()) ||
       (d.tags || []).some((t) => t.toLowerCase().includes(docSearch.toLowerCase()))
   );
-  const totalChunks = documents.reduce(
-    (acc, d) => acc + (d.versions?.find((v) => v.is_active)?.chunk_count || 0),
-    0
-  );
+  const selectedDocNames = documents
+    .filter((d) => selectedDocIds.includes(d.id))
+    .map((d) => d.filename);
 
   return (
     <div
@@ -630,32 +688,36 @@ export default function HomePage() {
       {/* Center: Chat Area */}
       <main className="flex-1 flex flex-col min-w-0">
         <header className="h-14 border-b border-zinc-800/80 px-6 flex items-center justify-between bg-zinc-950/90">
-          <div className="flex items-center gap-4 text-xs">
-            <span className="font-medium text-zinc-200">
-              {selectedDocIds.length > 0
-                ? `Scoped to ${selectedDocIds.length} selected document(s)`
-                : 'Searching all active documents'}
-            </span>
-            <div className="hidden md:flex items-center gap-3 text-zinc-400 border-l border-zinc-800 pl-4">
-              <span className="inline-flex items-center gap-1">
-                <Layers className="w-3.5 h-3.5 text-amber-400" /> {documents.length} Docs
+          <div className="flex items-center gap-3 text-xs min-w-0">
+            {selectedDocNames.length > 0 ? (
+              <span className="font-medium text-amber-300 truncate">
+                Active PDF: {selectedDocNames.join(', ')}
               </span>
-              <span className="inline-flex items-center gap-1">
-                <Database className="w-3.5 h-3.5 text-emerald-400" /> {totalChunks} Chunks
+            ) : (
+              <span className="font-medium text-amber-400/90">
+                Select a PDF from the left sidebar to start asking questions
               </span>
-            </div>
-          </div>
-          <div className="flex items-center gap-3">
-            {messages.length > 0 && (
-              <button
-                onClick={exportChatMarkdown}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs text-zinc-300 transition"
-              >
-                <Download className="w-3.5 h-3.5" />
-                Export MD
-              </button>
             )}
-            <span className="text-xs text-zinc-500">Zero-hallucination mode</span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {messages.length > 0 && (
+              <>
+                <button
+                  onClick={exportChatPdf}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-xs text-amber-300 transition"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Export PDF
+                </button>
+                <button
+                  onClick={exportChatMarkdown}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs text-zinc-300 transition"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Export MD
+                </button>
+              </>
+            )}
           </div>
         </header>
 
@@ -666,11 +728,14 @@ export default function HomePage() {
                 <Sparkles className="w-7 h-7" />
               </div>
               <h2 className="text-lg font-semibold text-zinc-100 mb-2">
-                Ask anything about your documents
+                {selectedDocNames.length > 0
+                  ? `Ready to answer from ${selectedDocNames.join(', ')}`
+                  : '1. Select a PDF from the left sidebar'}
               </h2>
               <p className="text-sm text-zinc-400 mb-6">
-                Answers are strictly grounded in your active document versions with clickable
-                page-level citations.
+                {selectedDocNames.length > 0
+                  ? 'Ask any question below. Answers are strictly grounded in your selected document(s) with page-level citations.'
+                  : 'Check the box next to one or more uploaded documents on the left before asking a question.'}
               </p>
 
               {allSuggestedQuestions.length > 0 && (
@@ -782,18 +847,29 @@ export default function HomePage() {
           }}
           className="p-4 border-t border-zinc-800 bg-zinc-950"
         >
+          {selectedDocIds.length === 0 && (
+            <div className="max-w-4xl mx-auto mb-2 text-xs text-amber-400 flex items-center gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              Please select at least one PDF from the left sidebar to ask a question.
+            </div>
+          )}
           <div className="max-w-4xl mx-auto flex gap-2">
             <input
               type="text"
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
-              placeholder="Ask a question about your uploaded documents..."
-              className="flex-1 px-4 py-2.5 bg-zinc-900 border border-zinc-800 rounded-xl text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-indigo-500"
+              disabled={selectedDocIds.length === 0}
+              placeholder={
+                selectedDocIds.length === 0
+                  ? 'Select a PDF from the left sidebar first...'
+                  : `Ask a question about ${selectedDocNames.join(', ')}...`
+              }
+              className="flex-1 px-4 py-2.5 bg-zinc-900 border border-zinc-800 rounded-xl text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-amber-500/60 disabled:opacity-50 disabled:cursor-not-allowed"
             />
             <button
               type="submit"
-              disabled={asking || !question.trim()}
-              className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white rounded-xl flex items-center gap-2 text-sm font-medium transition"
+              disabled={asking || !question.trim() || selectedDocIds.length === 0}
+              className="px-4 py-2.5 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 disabled:cursor-not-allowed text-zinc-950 rounded-xl flex items-center gap-2 text-sm font-semibold transition"
             >
               <Send className="w-4 h-4" />
               Ask
