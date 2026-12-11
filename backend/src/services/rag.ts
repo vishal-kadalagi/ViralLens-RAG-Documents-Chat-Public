@@ -36,7 +36,7 @@ export async function embedText(text: string): Promise<number[]> {
   if (!ai) return [];
   try {
     const response = await ai.models.embedContent({
-      model: 'text-embedding-004',
+      model: 'gemini-embedding-001',
       contents: text.slice(0, 8000),
     });
     return response.embeddings?.[0]?.values ?? [];
@@ -196,7 +196,13 @@ export async function answerQuestion(
   });
 
   scored.sort((a, b) => b.combined - a.combined);
-  const topChunks = scored.slice(0, 6).filter((item) => item.combined > 0.05);
+  let topChunks = scored.slice(0, 6).filter((item) => item.combined > 0.05);
+
+  // If the user asked a broad question (e.g. "what is in this document?") and keyword/vector
+  // didn't match specific terms, include the first few chunks of the scoped documents.
+  if (topChunks.length === 0 && rows.length > 0) {
+    topChunks = scored.slice(0, 4);
+  }
 
   if (topChunks.length === 0) {
     return {
