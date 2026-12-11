@@ -4,6 +4,19 @@
 
 ---
 
+## Screenshots
+
+### 1. Document Vault & Grounded Chat
+![Document Vault and Grounded Chat](docs/screenshots/01-vault-chat.png)
+
+### 2. Source Inspector Drawer
+![Source Inspector Drawer](docs/screenshots/02-source-inspector.png)
+
+### 3. Automatic Versioning (v2) & Export (MD / PDF)
+![Automatic Versioning and Export](docs/screenshots/03-versioning-export.png)
+
+---
+
 ## Key Capabilities
 
 | Requirement | How DocuVault AI Solves It |
