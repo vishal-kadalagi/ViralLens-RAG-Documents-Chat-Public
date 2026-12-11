@@ -309,25 +309,26 @@ export default function HomePage() {
 
   if (!user) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-zinc-950 px-4">
-        <div className="w-full max-w-md bg-zinc-900 border border-zinc-800 rounded-2xl p-8 shadow-2xl">
-          <div className="flex items-center gap-2.5 mb-2">
-            <div className="p-2 rounded-lg bg-indigo-500/10 border border-indigo-500/30 text-indigo-400">
+      <div className="min-h-screen flex items-center justify-center bg-[#090a0d] px-4 relative overflow-hidden">
+        <div className="pointer-events-none absolute -top-40 left-1/2 -translate-x-1/2 w-[600px] h-[360px] bg-amber-500/10 blur-[120px] rounded-full" />
+        <div className="w-full max-w-md bg-zinc-900/80 backdrop-blur-xl border border-zinc-800/80 rounded-2xl p-8 shadow-2xl relative z-10">
+          <div className="flex items-center gap-3 mb-2">
+            <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400">
               <ShieldCheck className="w-6 h-6" />
             </div>
-            <h1 className="text-xl font-semibold text-zinc-100">DocuVault AI</h1>
+            <div>
+              <h1 className="text-xl font-semibold tracking-tight text-zinc-100">DocuVault AI</h1>
+              <p className="text-xs text-zinc-400">Private, version-aware RAG workspace</p>
+            </div>
           </div>
-          <p className="text-sm text-zinc-400 mb-6">
-            Private, version-aware RAG for your contracts, manuals, and PDFs.
-          </p>
 
-          <div className="flex gap-2 mb-6 bg-zinc-950 p-1 rounded-lg border border-zinc-800">
+          <div className="flex gap-1.5 my-6 bg-zinc-950/80 p-1 rounded-xl border border-zinc-800/80">
             <button
               type="button"
               onClick={() => setAuthMode('login')}
-              className={`flex-1 py-1.5 text-sm rounded-md font-medium transition ${
+              className={`flex-1 py-1.5 text-xs rounded-lg font-medium transition ${
                 authMode === 'login'
-                  ? 'bg-zinc-800 text-zinc-100'
+                  ? 'bg-zinc-800 text-zinc-100 shadow-sm'
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
@@ -336,9 +337,9 @@ export default function HomePage() {
             <button
               type="button"
               onClick={() => setAuthMode('signup')}
-              className={`flex-1 py-1.5 text-sm rounded-md font-medium transition ${
+              className={`flex-1 py-1.5 text-xs rounded-lg font-medium transition ${
                 authMode === 'signup'
-                  ? 'bg-zinc-800 text-zinc-100'
+                  ? 'bg-zinc-800 text-zinc-100 shadow-sm'
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
@@ -349,30 +350,30 @@ export default function HomePage() {
           <form onSubmit={handleAuth} className="space-y-4">
             {authMode === 'signup' && (
               <div>
-                <label className="block text-xs font-medium text-zinc-400 mb-1">Full Name</label>
+                <label className="block text-xs font-medium text-zinc-400 mb-1.5">Full Name</label>
                 <input
                   type="text"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Alex Rivera"
-                  className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-lg text-sm text-zinc-100 focus:outline-none focus:border-indigo-500"
+                  className="w-full px-3.5 py-2.5 bg-zinc-950/90 border border-zinc-800 rounded-xl text-sm text-zinc-100 focus:outline-none focus:border-amber-500/60 transition"
                 />
               </div>
             )}
             <div>
-              <label className="block text-xs font-medium text-zinc-400 mb-1">Email</label>
+              <label className="block text-xs font-medium text-zinc-400 mb-1.5">Email</label>
               <input
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="alex@company.com"
-                className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-lg text-sm text-zinc-100 focus:outline-none focus:border-indigo-500"
+                className="w-full px-3.5 py-2.5 bg-zinc-950/90 border border-zinc-800 rounded-xl text-sm text-zinc-100 focus:outline-none focus:border-amber-500/60 transition"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-zinc-400 mb-1">Password</label>
+              <label className="block text-xs font-medium text-zinc-400 mb-1.5">Password</label>
               <input
                 type="password"
                 required
@@ -380,21 +381,21 @@ export default function HomePage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-lg text-sm text-zinc-100 focus:outline-none focus:border-indigo-500"
+                className="w-full px-3.5 py-2.5 bg-zinc-950/90 border border-zinc-800 rounded-xl text-sm text-zinc-100 focus:outline-none focus:border-amber-500/60 transition"
               />
             </div>
 
             {authError && (
-              <div className="text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg p-2.5">
+              <div className="text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-xl p-3">
                 {authError}
               </div>
             )}
 
             <button
               type="submit"
-              className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium rounded-lg transition"
+              className="w-full py-2.5 bg-amber-500 hover:bg-amber-400 text-zinc-950 text-sm font-semibold rounded-xl transition shadow-lg shadow-amber-500/10"
             >
-              {authMode === 'signup' ? 'Create Private Vault' : 'Sign In'}
+              {authMode === 'signup' ? 'Create Private Vault' : 'Sign In to Vault'}
             </button>
           </form>
         </div>
