@@ -19,6 +19,9 @@ import {
   Copy,
   Check,
   Download,
+  Search,
+  Database,
+  Layers,
 } from 'lucide-react';
 import { api, User, DocumentItem, ChatMessage, ChatSession, Citation } from '@/lib/api';
 
@@ -108,6 +111,8 @@ export default function HomePage() {
   const [isDragging, setIsDragging] = useState(false);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   const [versionDoc, setVersionDoc] = useState<DocumentItem | null>(null);
+  const [docSearch, setDocSearch] = useState('');
+  const [briefDoc, setBriefDoc] = useState<DocumentItem | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -398,6 +403,15 @@ export default function HomePage() {
   }
 
   const allSuggestedQuestions = documents.flatMap((d) => d.suggestedQuestions || []).slice(0, 4);
+  const filteredDocuments = documents.filter(
+    (d) =>
+      d.filename.toLowerCase().includes(docSearch.toLowerCase()) ||
+      (d.tags || []).some((t) => t.toLowerCase().includes(docSearch.toLowerCase()))
+  );
+  const totalChunks = documents.reduce(
+    (acc, d) => acc + (d.versions?.find((v) => v.is_active)?.chunk_count || 0),
+    0
+  );
 
   return (
     <div
@@ -419,10 +433,17 @@ export default function HomePage() {
       )}
       {/* Left Sidebar: Document Vault + Chat History */}
       <aside className="w-80 border-r border-zinc-800 bg-zinc-900/50 flex flex-col">
-        <div className="p-4 border-b border-zinc-800 flex items-center justify-between">
+        <div className="p-4 border-b border-zinc-800/80 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <ShieldCheck className="w-5 h-5 text-indigo-400" />
-            <span className="font-semibold text-sm">DocuVault AI</span>
+            <div className="p-1.5 rounded-lg bg-amber-500/10 border border-amber-500/30">
+              <ShieldCheck className="w-4 h-4 text-amber-400" />
+            </div>
+            <div>
+              <span className="font-semibold text-sm tracking-tight text-zinc-100">DocuVault</span>
+              <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 font-mono">
+                RAG
+              </span>
+            </div>
           </div>
           <button
             onClick={handleLogout}
@@ -434,7 +455,7 @@ export default function HomePage() {
         </div>
 
         {/* Upload Section */}
-        <div className="p-3 border-b border-zinc-800">
+        <div className="p-3 border-b border-zinc-800/80 space-y-2">
           <input
             ref={fileInputRef}
             type="file"
@@ -445,13 +466,23 @@ export default function HomePage() {
           <button
             onClick={() => fileInputRef.current?.click()}
             disabled={uploading}
-            className="w-full flex items-center justify-center gap-2 py-2 px-3 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-medium rounded-lg transition"
+            className="w-full flex items-center justify-center gap-2 py-2 px-3 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-zinc-950 text-xs font-semibold rounded-lg transition shadow-lg shadow-amber-500/10"
           >
             <Upload className="w-4 h-4" />
-            {uploading ? 'Indexing & Summarizing...' : 'Upload Document (PDF, DOCX, CSV, TXT)'}
+            {uploading ? 'Indexing & Summarizing...' : 'Upload Document'}
           </button>
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-2.5" />
+            <input
+              type="text"
+              value={docSearch}
+              onChange={(e) => setDocSearch(e.target.value)}
+              placeholder="Filter vault by name or tag..."
+              className="w-full pl-8 pr-2.5 py-1.5 bg-zinc-950 border border-zinc-800 rounded-lg text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-amber-500/50"
+            />
+          </div>
           {uploadStatus && (
-            <p className="mt-2 text-[11px] text-zinc-400 leading-snug">{uploadStatus}</p>
+            <p className="text-[11px] text-zinc-400 leading-snug">{uploadStatus}</p>
           )}
         </div>
 
@@ -472,13 +503,15 @@ export default function HomePage() {
               )}
             </div>
 
-            {documents.length === 0 ? (
+            {filteredDocuments.length === 0 ? (
               <p className="text-xs text-zinc-500 italic">
-                No documents yet. Upload a file to start.
+                {documents.length === 0
+                  ? 'No documents yet. Upload a file to start.'
+                  : 'No documents match your filter.'}
               </p>
             ) : (
               <div className="space-y-2">
-                {documents.map((doc) => {
+                {filteredDocuments.map((doc) => {
                   const isSelected = selectedDocIds.includes(doc.id);
                   return (
                     <div
@@ -499,10 +532,18 @@ export default function HomePage() {
                           />
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
-                              <FileText className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-                              <span className="font-medium text-zinc-200 truncate">
+                              <FileText className="w-3.5 h-3.5 text-amber-400/80 shrink-0" />
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  setBriefDoc(doc);
+                                }}
+                                title="View AI Document Brief"
+                                className="font-medium text-zinc-200 hover:text-amber-300 truncate text-left transition"
+                              >
                                 {doc.filename}
-                              </span>
+                              </button>
                             </div>
                             <div className="flex items-center gap-1.5 mt-1">
                               <button
@@ -587,13 +628,21 @@ export default function HomePage() {
 
       {/* Center: Chat Area */}
       <main className="flex-1 flex flex-col min-w-0">
-        <header className="h-14 border-b border-zinc-800 px-6 flex items-center justify-between bg-zinc-950/80">
-          <div className="flex items-center gap-2 text-sm">
+        <header className="h-14 border-b border-zinc-800/80 px-6 flex items-center justify-between bg-zinc-950/90">
+          <div className="flex items-center gap-4 text-xs">
             <span className="font-medium text-zinc-200">
               {selectedDocIds.length > 0
                 ? `Scoped to ${selectedDocIds.length} selected document(s)`
                 : 'Searching all active documents'}
             </span>
+            <div className="hidden md:flex items-center gap-3 text-zinc-400 border-l border-zinc-800 pl-4">
+              <span className="inline-flex items-center gap-1">
+                <Layers className="w-3.5 h-3.5 text-amber-400" /> {documents.length} Docs
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <Database className="w-3.5 h-3.5 text-emerald-400" /> {totalChunks} Chunks
+              </span>
+            </div>
           </div>
           <div className="flex items-center gap-3">
             {messages.length > 0 && (
@@ -791,6 +840,62 @@ export default function HomePage() {
           </div>
         </aside>
       )}
+      {/* Document Brief Modal */}
+      {briefDoc && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <div className="w-full max-w-lg bg-zinc-900 border border-zinc-800 rounded-2xl p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <FileText className="w-4 h-4 text-amber-400" />
+                <h3 className="text-sm font-semibold text-zinc-100 truncate max-w-[340px]">
+                  {briefDoc.filename} (v{briefDoc.activeVersion})
+                </h3>
+              </div>
+              <button
+                onClick={() => setBriefDoc(null)}
+                className="p-1 text-zinc-400 hover:text-zinc-200 rounded"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {briefDoc.tags?.map((tag) => (
+                <span
+                  key={tag}
+                  className="px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-300 text-[11px]"
+                >
+                  {tag}
+                </span>
+              ))}
+            </div>
+            <div className="p-3.5 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-300 leading-relaxed">
+              {briefDoc.summary}
+            </div>
+            {briefDoc.suggestedQuestions && briefDoc.suggestedQuestions.length > 0 && (
+              <div className="space-y-2">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                  Ask about this document
+                </div>
+                <div className="space-y-1.5">
+                  {briefDoc.suggestedQuestions.map((sq, i) => (
+                    <button
+                      key={i}
+                      onClick={() => {
+                        setBriefDoc(null);
+                        handleAsk(sq);
+                      }}
+                      className="w-full text-left p-2.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-xs text-zinc-300 transition"
+                    >
+                      {sq}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Version History Modal */}
       {versionDoc && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
