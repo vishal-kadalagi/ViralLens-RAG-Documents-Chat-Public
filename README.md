@@ -31,25 +31,84 @@
 
 ---
 
-## Quick Start (One Command)
+## Prerequisites
 
-1. **Install all dependencies:**
+- **Node.js** `v18+` (recommended `v20+`) and **npm**
+- A **Google Gemini API Key** (get one from [Google AI Studio](https://aistudio.google.com/))
+
+---
+
+## Installation & Setup
+
+1. **Clone the repository:**
+   ```bash
+   git clone https://github.com/vishal-kadalagi/ViralLens-RAG-Documents-Chat-Public.git
+   cd ViralLens-RAG-Documents-Chat-Public
+   ```
+
+2. **Install all dependencies (root, backend, and frontend):**
    ```bash
    npm run install:all
    ```
-2. **Configure environment variables:**
-   Copy `.env.example` to `.env` and add your `GEMINI_API_KEY`:
+
+3. **Configure environment variables:**
+   Copy `.env.example` to `.env` in the root directory:
    ```bash
    cp .env.example .env
    ```
-3. **Start both Frontend & Backend:**
-   ```bash
-   npm run dev
-   ```
-   - **Frontend:** http://localhost:3000
-   - **Backend API:** http://localhost:4000
+   *(On Windows PowerShell: `Copy-Item .env.example .env`)*
 
-*(For production: `npm run build && npm start`)*
+   Open `.env` and fill in your values:
+   ```env
+   # Backend Configuration
+   PORT=4000
+   JWT_SECRET=change-this-to-a-long-random-secret-in-production
+   GEMINI_API_KEY=your_gemini_api_key_here
+
+   # Frontend Configuration (optional, defaults to http://localhost:4000)
+   NEXT_PUBLIC_API_URL=http://localhost:4000
+   ```
+
+---
+
+## Running the Application
+
+### Development Mode (Hot Reload)
+Starts both the Express backend (`http://localhost:4000`) and Next.js frontend (`http://localhost:3000`) concurrently:
+```bash
+npm run dev
+```
+
+### Production Mode
+Build both apps and start the production servers:
+```bash
+npm run build
+npm start
+```
+
+- **Frontend UI:** http://localhost:3000
+- **Backend API:** http://localhost:4000
+
+---
+
+## Supported File Formats
+
+- **PDF** (`.pdf`) — Table-aware row grouping
+- **Word** (`.docx`) — Extracted via `mammoth`
+- **CSV** (`.csv`) — Converted to Markdown tables
+- **Markdown & Text** (`.md`, `.txt`)
+
+---
+
+## API Overview
+
+- `POST /api/auth/register` & `POST /api/auth/login` — User registration & JWT login
+- `GET /api/documents` — List active documents for the authenticated user
+- `POST /api/documents/upload` — Upload, parse, chunk, embed, and auto-version documents
+- `GET /api/documents/:id/versions` — View version history of a document
+- `DELETE /api/documents/:id` — Hard-delete document, chunks, embeddings, and files
+- `POST /api/chat` — Ask grounded questions with hybrid search & page-level citations
+- `GET /api/chat/sessions` — Retrieve persisted chat sessions
 
 ---
 
