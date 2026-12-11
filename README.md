@@ -18,6 +18,19 @@
 
 ---
 
+## Tech Stack
+
+| Layer | Technology |
+| :--- | :--- |
+| **Frontend** | Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS, Lucide Icons |
+| **Backend** | Express, TypeScript (`tsx`), Multer |
+| **Database** | `sql.js` (pure WebAssembly SQLite with disk persistence) |
+| **AI & Embeddings** | Google Gemini API (`gemini-2.5-flash` + `gemini-embedding-001`) via `@google/genai` |
+| **Document Parsing** | `pdf-parse` (table-aware row grouping), `mammoth` (DOCX), CSV/MD/TXT |
+| **Authentication** | `bcryptjs` + `jsonwebtoken` (JWT) |
+
+---
+
 ## Quick Start (One Command)
 
 1. **Install all dependencies:**
