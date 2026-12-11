@@ -255,11 +255,40 @@ export default function HomePage() {
         const escaped = m.content
           .replace(/&/g, '&amp;')
           .replace(/</g, '&lt;')
-          .replace(/>/g, '&gt;')
-          .replace(/\n/g, '<br/>');
+          .replace(/>/g, '&gt;');
+
+        const formatInline = (text: string) =>
+          text
+            .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+            .replace(/\*([^*]+)\*/g, '<em>$1</em>')
+            .replace(/`([^`]+)`/g, '<code>$1</code>');
+
+        const lines = escaped.split('\n');
+        let htmlContent = '';
+        let inList = false;
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (trimmed.startsWith('* ') || trimmed.startsWith('- ')) {
+            if (!inList) {
+              htmlContent += '<ul>';
+              inList = true;
+            }
+            htmlContent += `<li>${formatInline(trimmed.slice(2))}</li>`;
+          } else {
+            if (inList) {
+              htmlContent += '</ul>';
+              inList = false;
+            }
+            if (trimmed) {
+              htmlContent += `<p>${formatInline(trimmed)}</p>`;
+            }
+          }
+        }
+        if (inList) htmlContent += '</ul>';
+
         return `<div class="msg ${isUser ? 'user' : 'assistant'}">
           <div class="role">${roleLabel}</div>
-          <div class="content">${escaped}</div>
+          <div class="content">${htmlContent}</div>
           ${citsHtml}
         </div>`;
       })
@@ -277,6 +306,10 @@ export default function HomePage() {
     .msg.user { background: #f4f4f5; }
     .role { font-size: 11px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.05em; color: #52525b; margin-bottom: 6px; }
     .content { font-size: 13.5px; text-align: justify; }
+    .content p { margin: 0 0 8px 0; }
+    .content ul { margin: 6px 0 10px 0; padding-left: 20px; }
+    .content li { margin-bottom: 5px; }
+    .content code { background: #f4f4f5; padding: 1px 4px; border-radius: 4px; font-size: 12px; }
     .sources { margin-top: 10px; padding-top: 8px; border-top: 1px solid #e4e4e7; font-size: 11.5px; color: #3f3f46; text-align: justify; }
     @media print { body { margin: 20px; } }
   </style>
